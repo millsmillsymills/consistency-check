@@ -56,7 +56,9 @@ def gh_auth_ok() -> bool:
     return _gh(["auth", "status"]).returncode == 0
 
 
-def file_repo_findings(repo: Repo, findings: list[Finding], *, apply: bool) -> None:
+def file_repo_findings(
+    repo: Repo, findings: list[Finding], *, apply: bool, stage_scoped: bool = True
+) -> None:
     """File or update issues for `repo` based on its findings.
 
     Dry-run by default; pass ``apply=True`` to actually call `gh`.
@@ -74,7 +76,12 @@ def file_repo_findings(repo: Repo, findings: list[Finding], *, apply: bool) -> N
         msg = "gh auth status failed; run `gh auth login` first."
         raise RuntimeError(msg)
 
-    umbrella_body = render_umbrella(repo.name, findings, declared_stage=declared_stage(repo))
+    umbrella_body = render_umbrella(
+        repo.name,
+        findings,
+        declared_stage=declared_stage(repo),
+        stage_scoped=stage_scoped,
+    )
     _upsert_issue(
         repo.github_slug,
         umbrella_issue_title(repo.name),

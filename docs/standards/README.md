@@ -40,8 +40,8 @@ The audit tool (`consistency_check/rules/`) references these IDs verbatim. Addin
 - Per repo: one umbrella issue listing all findings, with `MAY` failures inline.
 - Per `MUST` or `SHOULD` failure: one child issue, linked from the umbrella.
 
-Rules are filtered by the repo's declared maturity stage and deployment archetype (both
-read from the README `## Status` section) before they run — see `stages.md` and
-`deployment.md`. Rules above the declared stage, or scoped to a different archetype, are
-reported `n/a`. The report's promotion checklist lists the outstanding rules of the next
-stage up, not every `n/a` rule.
+Rules are always filtered by deployment archetype. Normal compliance audits do not trust
+the repo's README maturity stage to suppress rules; explicit `--roadmap` runs apply that
+stage filter for planning. In roadmap mode, rules above the declared stage are reported
+`n/a`. Rules scoped to a different archetype are `n/a` in both modes. See `stages.md` and
+`deployment.md`; the promotion checklist lists outstanding rules of the next stage.

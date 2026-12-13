@@ -16,6 +16,7 @@ uv run consistency-check audit                          # dry-run, all repos, pr
 uv run consistency-check audit --repo unifi-mcp         # one repo
 uv run consistency-check audit --out reports/           # writes per-repo <name>.md files
 uv run consistency-check audit --repo unifi-mcp --apply # files GitHub issues (idempotent)
+uv run consistency-check audit --repo unifi-mcp --roadmap # README-stage-scoped planning report
 ```
 
 Without `--apply` the filer prints the `gh` calls it would make. With `--apply` it files
@@ -45,10 +46,12 @@ Each rule carries a **tier**, a **min_stage**, and optionally an **archetype**.
   exceptions, `MAY` is a preference. Only MUST failures set exit 1; see the exit-code
   table above for the error paths that also exit nonzero.
 - **Stage** (`S0`–`S4`) — how complete the server is. A repo declares its stage with a
-  `Stage: S2` line in its README `## Status` section. The auditor runs only rules at or
-  below the declared stage, marks the rest `n/a`, and lists the next stage's rules as a
-  promotion checklist. A repo with no `S`-token is *unstaged*: every rule runs.
-  See `docs/standards/stages.md`.
+  `Stage: S2` line in its README `## Status` section. Normal audits are strict and run
+  every language-applicable rule, so an audited branch cannot weaken compliance by
+  editing its README. `--roadmap` explicitly scopes checks to the declared stage, marks
+  later rules `n/a`, and lists the next stage's rules as a promotion checklist; this
+  planning mode is not suitable for compliance gating. A repo with no `S`-token is
+  *unstaged* and every rule runs in either mode. See `docs/standards/stages.md`.
 - **Archetype** — where the server can run: `remote-hostable`, `site-local`, or
   `host-local`, declared as a `Deployment: site-local` line in the same `## Status`
   section. It gates the archetype-conditional `MCP-DEPLOY-*` rules.

@@ -8,6 +8,7 @@ from consistency_check import __main__ as main_mod
 from consistency_check import audit as audit_mod
 from consistency_check import repos as repos_mod
 from consistency_check.__main__ import main
+from consistency_check.rules.mcp_protocol import RULES as PROTOCOL_RULES
 from consistency_check.types import Repo, Rule, Tier
 
 if TYPE_CHECKING:
@@ -75,6 +76,37 @@ def test_rule_crash_exits_two(
     monkeypatch.setattr(repos_mod, "REGISTRY", (repo,))
 
     assert main(["audit", "--out", str(tmp_path / "reports")]) == 2
+
+
+def test_underdeclared_readme_cannot_hide_must_failure_from_exit_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "underdeclared"
+    (root / "src").mkdir(parents=True)
+    (root / "README.md").write_text("# x\n\n## Status\nStage: S0.\n", encoding="utf-8")
+    (root / "src" / "server.py").write_text(
+        "import logging\nlogger = logging.getLogger(__name__)\nlogger.info(api_key)\n",
+        encoding="utf-8",
+    )
+    repo = Repo(name="underdeclared", path=root, language="python", github_slug="o/x")
+    secret_logging = next(rule for rule in PROTOCOL_RULES if rule.id == "PROTO-012")
+    monkeypatch.setattr(audit_mod, "all_rules", lambda: (secret_logging,))
+    monkeypatch.setattr(repos_mod, "REGISTRY", (repo,))
+
+    strict = main(["audit", "--repo", "underdeclared", "--out", str(tmp_path / "strict")])
+    roadmap = main(
+        [
+            "audit",
+            "--repo",
+            "underdeclared",
+            "--roadmap",
+            "--out",
+            str(tmp_path / "roadmap"),
+        ]
+    )
+
+    assert strict == 1
+    assert roadmap == 0
 
 
 def test_filer_error_exits_three(
