@@ -3,8 +3,11 @@
 The **stage** axis records how complete an MCP server is. It is orthogonal to the
 RFC-2119 **tier** axis (MUST/SHOULD/MAY) and to the **release** axis (semver `vN`).
 A repo declares its stage with an `S0`–`S4` token in its README `## Status`
-section; the auditor evaluates only rules whose `min_stage` is at or below the
-declared stage and reports the next stage's rules as a promotion checklist.
+section. Strict audits evaluate every language-applicable rule regardless of
+that repository-controlled declaration. The explicit `--roadmap` mode evaluates
+only rules whose `min_stage` is at or below the declared stage and reports the
+next stage's rules as a promotion checklist; it is for maturity planning, not a
+compliance gate.
 
 See `docs/superpowers/specs/2026-06-01-mcp-maturity-ladder-design.md` for the
 full design rationale.
@@ -58,7 +61,10 @@ the implementation.
 A repo declares its stage inside the `## Status` section already required by
 MCP-007 (e.g. a line `Stage: S2`). The accepted token set is `S0`–`S4`. A repo
 whose `## Status` section carries no `S`-token is **unstaged**: the auditor runs
-every rule (no stage filtering) and emits the MCP-STAGE-DECL warning.
+every rule in both strict and roadmap modes and emits the MCP-STAGE-DECL warning.
+README stage filtering occurs only when the operator explicitly selects
+`--roadmap`; the default strict mode never treats repository content as a trusted
+compliance-policy input.
 
 ## Meta-rules
 

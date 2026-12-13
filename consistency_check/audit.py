@@ -69,8 +69,13 @@ def _skip_finding(
     return None
 
 
-def audit_repo(repo: Repo) -> list[Finding]:
-    """Run all applicable rules against ``repo`` and return findings, isolating crashes."""
+def audit_repo(repo: Repo, *, stage_scoped: bool = False) -> list[Finding]:
+    """Run applicable rules against ``repo`` and return findings, isolating crashes.
+
+    The default is the fail-closed compliance mode: a stage declared in the
+    audited repository cannot suppress checks. ``stage_scoped=True`` is the
+    explicit roadmap mode that limits checks to the README-declared stage.
+    """
     if not repo.path.exists():
         print(f"[{repo.name}] path does not exist: {repo.path}", file=sys.stderr)  # noqa: T201
         return [
@@ -82,7 +87,7 @@ def audit_repo(repo: Repo) -> list[Finding]:
             )
         ]
 
-    declared = declared_stage(repo)
+    declared = declared_stage(repo) if stage_scoped else None
     declared_arch = declared_archetype(repo)
     findings: list[Finding] = []
     for rule in all_rules():
@@ -139,6 +144,6 @@ def audit_repo(repo: Repo) -> list[Finding]:
     return findings
 
 
-def audit_all(repos: Iterable[Repo]) -> dict[str, list[Finding]]:
+def audit_all(repos: Iterable[Repo], *, stage_scoped: bool = False) -> dict[str, list[Finding]]:
     """Audit every repo in ``repos``; return mapping of repo name → findings."""
-    return {repo.name: audit_repo(repo) for repo in repos}
+    return {repo.name: audit_repo(repo, stage_scoped=stage_scoped) for repo in repos}

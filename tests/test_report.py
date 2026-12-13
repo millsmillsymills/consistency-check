@@ -73,6 +73,16 @@ def test_umbrella_staged_section(snapshot) -> None:
     assert body == snapshot
 
 
+def test_umbrella_identifies_strict_all_stage_audit() -> None:
+    body = render_umbrella(
+        repo_name="s",
+        findings=_staged_findings(),
+        declared_stage=Stage.S1,
+        stage_scoped=False,
+    )
+    assert "strict audit evaluated every language-applicable stage" in body
+
+
 def test_promotion_checklist_skips_other_language_rules() -> None:
     # A GO rule is n/a on a Python repo for good: promoting a stage will never
     # turn it into work, so it must not appear in the "To reach S2" list.

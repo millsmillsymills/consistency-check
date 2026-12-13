@@ -55,7 +55,11 @@ def _evidence(finding: Finding) -> str:
 
 
 def render_umbrella(
-    repo_name: str, findings: list[Finding], *, declared_stage: Stage | None = None
+    repo_name: str,
+    findings: list[Finding],
+    *,
+    declared_stage: Stage | None = None,
+    stage_scoped: bool = True,
 ) -> str:
     """Render a per-repo umbrella issue body summarizing all findings."""
     summary = _summary_table(findings)
@@ -78,7 +82,7 @@ def render_umbrella(
         "",
     ]
 
-    lines += _stage_section(findings, declared_stage)
+    lines += _stage_section(findings, declared_stage, stage_scoped=stage_scoped)
 
     if must_fails or should_fails:
         lines += ["## Required fixes (MUST / SHOULD)", ""]
@@ -179,7 +183,9 @@ def _unevaluated_section(unevaluated: list[Finding]) -> list[str]:
     return out
 
 
-def _stage_section(findings: list[Finding], declared: Stage | None) -> list[str]:
+def _stage_section(
+    findings: list[Finding], declared: Stage | None, *, stage_scoped: bool
+) -> list[str]:
     out = ["## Stage", ""]
     if declared is None:
         out += [
@@ -193,24 +199,27 @@ def _stage_section(findings: list[Finding], declared: Stage | None) -> list[str]
         f for f in at_or_below if f.tier == Tier.MUST and f.status == FindingStatus.ERROR
     ]
     ungraded = [f for f in at_or_below if f.tier == Tier.MUST and f.unevaluated]
+    prefix = f"Declared **{declared.value}**; "
+    if not stage_scoped:
+        prefix += "strict audit evaluated every language-applicable stage. "
     if gate_fails:
         ids = ", ".join(f.rule_id for f in gate_fails)
-        out.append(f"Declared **{declared.value}**; {declared.value} gates failing: {ids}.")
+        out.append(f"{prefix}{declared.value} gates failing: {ids}.")
     elif gate_errors:
         ids = ", ".join(sorted({f.rule_id for f in gate_errors}))
         out.append(
-            f"Declared **{declared.value}**; these gates raised audit errors: {ids}. "
+            f"{prefix}these gates raised audit errors: {ids}. "
             f"Compliance through {declared.value} is unestablished, not shown."
         )
     elif ungraded:
         ids = ", ".join(sorted({f.rule_id for f in ungraded}))
         out.append(
-            f"Declared **{declared.value}**; no {declared.value} gate failed, but these "
+            f"{prefix}no {declared.value} gate failed, but these "
             f"were not graded: {ids}. Compliance through {declared.value} is unestablished, "
             f"not shown."
         )
     else:
-        out.append(f"Declared **{declared.value}**; compliant through {declared.value} gates.")
+        out.append(f"{prefix}compliant through {declared.value} gates.")
     nxt = next_stage(declared)
     if nxt is not None:
         pending = sorted(

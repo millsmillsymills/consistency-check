@@ -6,7 +6,7 @@ Applies to every MCP server. Anchored on the upstream MCP specification (modelco
 
 The `2026-07-28` revision makes the protocol stateless — no `initialize` handshake or `Mcp-Session-Id`; protocol version and capabilities travel per-request in `_meta` and are advertised via `server/discover` — and formally deprecates Roots, Sampling, protocol-level Logging, the HTTP+SSE transport, and OAuth Dynamic Client Registration. New servers must not adopt deprecated features; the rules below call out the legacy markers where the auditor can detect them.
 
-Four of this revision's new requirements are audited by PROTO-023..026 below. They are `SHOULD` at `min_stage = S4`: no SDK in the suite emits these fields yet, so a repo that declares a stage below S4 is not graded, and a repo waiting on its SDK reports work toward S4 rather than a MUST failure. An unstaged repo is still graded, since the auditor runs every rule when no stage is declared (see stages.md). Promote them to `MUST` once the SDKs ship the fields.
+Four of this revision's new requirements are audited by PROTO-023..026 below. They are `SHOULD` at `min_stage = S4`: no SDK in the suite emits these fields yet, so failures report work toward S4 without blocking the compliance exit code. The explicit roadmap mode leaves them ungraded below S4, while the default strict audit evaluates them regardless of the README declaration (see stages.md). Promote them to `MUST` once the SDKs ship the fields.
 
 Guidance from this revision still not mechanically audited: server-initiated requests are replaced by Multi Round-Trip Requests (`resultType: "input_required"`); long-running work uses the `io.modelcontextprotocol/tasks` extension.
 

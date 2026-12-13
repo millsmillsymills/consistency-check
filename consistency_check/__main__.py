@@ -26,6 +26,14 @@ def _build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--repo", help="Audit only this repo (default: all).")
     audit.add_argument("--apply", action="store_true", help="File issues via gh CLI.")
     audit.add_argument(
+        "--roadmap",
+        action="store_true",
+        help=(
+            "Scope checks to the README-declared stage for maturity planning; "
+            "not suitable for compliance gating."
+        ),
+    )
+    audit.add_argument(
         "--out",
         type=Path,
         help="Write per-repo umbrella markdown to this directory.",
@@ -33,8 +41,15 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _emit(repo: Repo, findings: list[Finding], out: Path | None) -> None:
-    body = render_umbrella(repo.name, findings, declared_stage=declared_stage(repo))
+def _emit(
+    repo: Repo, findings: list[Finding], out: Path | None, *, stage_scoped: bool
+) -> None:
+    body = render_umbrella(
+        repo.name,
+        findings,
+        declared_stage=declared_stage(repo),
+        stage_scoped=stage_scoped,
+    )
     if out is None:
         print(body)  # noqa: T201
         return
@@ -42,9 +57,9 @@ def _emit(repo: Repo, findings: list[Finding], out: Path | None) -> None:
     (out / f"{repo.name}.md").write_text(body, encoding="utf-8")
 
 
-def _audit_one(repo: Repo, out: Path | None, *, apply: bool) -> int:
-    findings = audit_repo(repo)
-    _emit(repo, findings, out)
+def _audit_one(repo: Repo, out: Path | None, *, apply: bool, stage_scoped: bool) -> int:
+    findings = audit_repo(repo, stage_scoped=stage_scoped)
+    _emit(repo, findings, out, stage_scoped=stage_scoped)
 
     exit_code = 0
     # A MUST the audit could not grade is an audit malfunction, not a pass, and
@@ -60,7 +75,7 @@ def _audit_one(repo: Repo, out: Path | None, *, apply: bool) -> int:
         exit_code = max(exit_code, 1)
 
     try:
-        file_repo_findings(repo, findings, apply=apply)
+        file_repo_findings(repo, findings, apply=apply, stage_scoped=stage_scoped)
     except RuntimeError as exc:
         print(f"filer error: {exc}", file=sys.stderr)  # noqa: T201
         exit_code = max(exit_code, 3)
@@ -80,7 +95,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"unknown repo: {args.repo}", file=sys.stderr)  # noqa: T201
             return 2
 
-    return max((_audit_one(r, args.out, apply=args.apply) for r in repos), default=0)
+    return max(
+        (
+            _audit_one(r, args.out, apply=args.apply, stage_scoped=args.roadmap)
+            for r in repos
+        ),
+        default=0,
+    )
 
 
 if __name__ == "__main__":

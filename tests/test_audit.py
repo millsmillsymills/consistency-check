@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import consistency_check.audit as audit_mod
 from consistency_check.audit import all_rules, audit_repo
+from consistency_check.rules.mcp_protocol import RULES as PROTOCOL_RULES
 from consistency_check.stage import stage_rank
 from consistency_check.types import FindingStatus, Repo, Rule, Stage, Tier
 
@@ -52,11 +53,32 @@ def test_above_stage_rules_recorded_na(tmp_path: Path) -> None:
     (root / "README.md").write_text("# x\n\n## Status\nStage: S0.\n", encoding="utf-8")
     repo = Repo(name="staged", path=root, language="python", github_slug="x/y")
 
-    findings = audit_repo(repo)
+    findings = audit_repo(repo, stage_scoped=True)
     by_id = {f.rule_id: f for f in findings}
     # A MUST rule above S0 (e.g. MCP-014 at S2) must be skipped as n/a.
     assert by_id["MCP-014"].status == FindingStatus.NA
     assert stage_rank(by_id["MCP-014"].min_stage) > stage_rank(Stage.S0)
+
+
+def test_readme_stage_cannot_skip_security_rules_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "underdeclared"
+    (root / "src").mkdir(parents=True)
+    (root / "README.md").write_text("# x\n\n## Status\nStage: S0.\n", encoding="utf-8")
+    (root / "src" / "server.py").write_text(
+        "import logging\nlogger = logging.getLogger(__name__)\nlogger.info(api_key)\n",
+        encoding="utf-8",
+    )
+    secret_logging = next(rule for rule in PROTOCOL_RULES if rule.id == "PROTO-012")
+    monkeypatch.setattr(audit_mod, "all_rules", lambda: (secret_logging,))
+    repo = Repo(name="underdeclared", path=root, language="python", github_slug="x/y")
+
+    strict = audit_repo(repo)
+    roadmap = audit_repo(repo, stage_scoped=True)
+
+    assert strict[0].status is FindingStatus.FAIL
+    assert roadmap[0].status is FindingStatus.NA
 
 
 def test_unstaged_repo_runs_all_rules(
