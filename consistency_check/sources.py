@@ -5,6 +5,7 @@ Pure and side-effect-free: every function reads repo files and returns data.
 
 from __future__ import annotations
 
+import ast
 import re
 from typing import TYPE_CHECKING
 
@@ -22,10 +23,22 @@ def python_sources(repo: Repo) -> list[Path]:
 
 
 _GO_EXCLUDED_DIRS = frozenset({"vendor", "third_party", "testdata", "node_modules"})
+_GO_TOKEN_RE = re.compile(
+    r'[A-Za-z_]\w*|"(?:\\[^\n]|[^"\\\n])*"|`[^`]*`|[().;]',
+    re.DOTALL,
+)
+
+
+def _is_excluded_go_path(repo: Repo, path: Path) -> bool:
+    """Whether a repository-relative path crosses the default Go exclusion boundary."""
+    return any(
+        part.startswith(".") or part in _GO_EXCLUDED_DIRS
+        for part in path.relative_to(repo.path).parts
+    )
 
 
 def _go_files(repo: Repo) -> list[Path]:
-    """Every owned Go file, with one exclusion policy for production and tests.
+    """Every directly owned Go file, with one exclusion policy for production and tests.
 
     Skips dot-prefix dirs (.git, .worktrees, .venv, etc.) so stale copies
     under git worktrees or vendor caches don't poison the heuristics, and skips
@@ -40,17 +53,220 @@ def _go_files(repo: Repo) -> list[Path]:
     return sorted(
         p
         for p in repo.path.rglob("*.go")
-        if p.is_file()
-        and not any(
-            part.startswith(".") or part in _GO_EXCLUDED_DIRS
-            for part in p.relative_to(repo.path).parts
-        )
+        if p.is_file() and not _is_excluded_go_path(repo, p)
     )
+
+
+def _go_string_value(token: str) -> str | None:
+    """Return one Go string token's value, including escaped import paths."""
+    if token.startswith("`") and token.endswith("`"):
+        return token[1:-1].replace("\r", "")
+    if not token.startswith('"'):
+        return None
+    try:
+        value = ast.literal_eval(token)
+    except (SyntaxError, ValueError):
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _go_import_paths(text: str) -> set[str]:
+    """Extract import paths without treating comments or other literals as imports."""
+    tokens = _GO_TOKEN_RE.findall(strip_go_comments(text))
+    imports: set[str] = set()
+    index = 0
+    while index < len(tokens):
+        if tokens[index] != "import":
+            index += 1
+            continue
+        index += 1
+        if index < len(tokens) and tokens[index] == "(":
+            index += 1
+            while index < len(tokens) and tokens[index] != ")":
+                if (path := _go_string_value(tokens[index])) is not None:
+                    imports.add(path)
+                index += 1
+            index += 1
+            continue
+        for token in tokens[index : index + 2]:
+            if (path := _go_string_value(token)) is not None:
+                imports.add(path)
+                break
+        index += 1
+    return imports
+
+
+def _go_mod_word(text: str) -> str | None:
+    """Read the first go.mod word, including its quoted form."""
+    text = text.lstrip()
+    if not text:
+        return None
+    if text[0] in {'"', "`"}:
+        match = _GO_TOKEN_RE.match(text)
+        return _go_string_value(match.group()) if match is not None else None
+    return text.split(maxsplit=1)[0]
+
+
+def _go_mod_files(repo: Repo) -> list[Path]:
+    """Repository-contained module files available as local import aliases."""
+    root = repo.path.resolve()
+    return sorted(
+        p
+        for p in repo.path.rglob("go.mod")
+        if p.is_file() and p.parent.resolve().is_relative_to(root)
+    )
+
+
+def _go_workspace_files(repo: Repo) -> list[Path]:
+    """Repository-contained workspace files that can define local replacements."""
+    root = repo.path.resolve()
+    return sorted(
+        p
+        for p in repo.path.rglob("go.work")
+        if p.is_file() and p.parent.resolve().is_relative_to(root)
+    )
+
+
+def _go_module_roots(repo: Repo, go_mods: list[Path]) -> list[tuple[str, Path]]:
+    """Map directly owned module names to repository-contained directories."""
+    root = repo.path.resolve()
+    modules: list[tuple[str, Path]] = []
+    for go_mod in go_mods:
+        text = go_mod.read_text(encoding="utf-8", errors="replace")
+        match = re.search(r"^\s*module\s+(.+)$", text, re.MULTILINE)
+        directory = go_mod.parent.resolve()
+        if (
+            match is not None
+            and directory.is_relative_to(root)
+            and (module := _go_mod_word(match.group(1))) is not None
+        ):
+            modules.append((module, directory))
+    return sorted(modules, key=lambda item: len(item[0]), reverse=True)
+
+
+def _replace_specs(text: str) -> list[tuple[str, str]]:
+    """Return old-module and target words from single or block replace directives."""
+    specs: list[tuple[str, str]] = []
+    in_block = False
+    for raw_line in strip_go_comments(text).splitlines():
+        line = raw_line.strip()
+        if line in {"replace (", "replace("}:
+            in_block = True
+            continue
+        if in_block and line == ")":
+            in_block = False
+            continue
+        if line.startswith("replace "):
+            line = line.removeprefix("replace ").strip()
+        elif not in_block:
+            continue
+        if "=>" not in line:
+            continue
+        left, right = line.split("=>", maxsplit=1)
+        old = _go_mod_word(left)
+        target = _go_mod_word(right)
+        if old is not None and target is not None:
+            specs.append((old, target))
+    return specs
+
+
+def _go_local_replacements(repo: Repo, configs: list[Path]) -> list[tuple[str, Path]]:
+    """Map local replace aliases to targets contained by the audited repository."""
+    root = repo.path.resolve()
+    replacements: list[tuple[str, Path]] = []
+    for config in configs:
+        text = config.read_text(encoding="utf-8", errors="replace")
+        for module, target in _replace_specs(text):
+            if not target.startswith((".", "/")):
+                continue
+            directory = (config.parent / target).resolve()
+            if directory.is_relative_to(root):
+                replacements.append((module, directory))
+    return sorted(replacements, key=lambda item: len(item[0]), reverse=True)
+
+
+def _module_package_dir(import_path: str, modules: list[tuple[str, Path]]) -> Path | None:
+    """Resolve an import against the longest matching module-name prefix."""
+    for module, root in modules:
+        if import_path == module:
+            return root
+        if import_path.startswith(f"{module}/"):
+            return root.joinpath(*import_path.removeprefix(f"{module}/").split("/"))
+    return None
+
+
+def _vendor_package_dir(
+    repo: Repo,
+    source: Path,
+    import_path: str,
+    modules: list[tuple[str, Path]],
+) -> Path | None:
+    """Resolve an imported vendored package from the source's nearest module root."""
+    source = source.resolve()
+    roots = [root for _, root in modules if source.is_relative_to(root)]
+    root = max(roots, key=lambda path: len(path.parts), default=repo.path.resolve())
+    return root.joinpath("vendor", *import_path.split("/"))
+
+
+def _local_package_dir(
+    repo: Repo,
+    source: Path,
+    import_path: str,
+    modules: list[tuple[str, Path]],
+    replacements: list[tuple[str, Path]],
+) -> Path | None:
+    """Resolve a repository-contained package through a module name or local alias."""
+    replaced = _module_package_dir(import_path, replacements)
+    module = _module_package_dir(import_path, modules)
+    vendor = _vendor_package_dir(repo, source, import_path, modules)
+    root = repo.path.resolve()
+    for candidate in (replaced, module, vendor):
+        if candidate is None:
+            continue
+        directory = candidate.resolve()
+        if directory.is_relative_to(root) and directory.is_dir():
+            return directory
+    return None
+
+
+def _package_go_files(directory: Path) -> list[Path]:
+    """Production Go files compiled as part of one resolved local package."""
+    return sorted(
+        p
+        for p in directory.glob("*.go")
+        if p.is_file() and not p.name.startswith(".") and not p.name.endswith("_test.go")
+    )
+
+
+def _reachable_go_files(repo: Repo, seeds: list[Path]) -> list[Path]:
+    """Expand directly owned sources through recursively reachable local imports."""
+    go_mods = _go_mod_files(repo)
+    modules = _go_module_roots(repo, go_mods)
+    replacements = _go_local_replacements(repo, [*go_mods, *_go_workspace_files(repo)])
+    found = set(seeds)
+    pending = list(seeds)
+    while pending:
+        source = pending.pop()
+        text = source.read_text(encoding="utf-8", errors="replace")
+        for import_path in _go_import_paths(text):
+            directory = _local_package_dir(repo, source, import_path, modules, replacements)
+            if directory is None or not directory.is_dir():
+                continue
+            for imported in _package_go_files(directory):
+                if imported not in found:
+                    found.add(imported)
+                    pending.append(imported)
+    return sorted(found)
 
 
 def go_sources(repo: Repo) -> list[Path]:
     """Owned production Go files, excluding tests and dependency/fixture trees."""
     return [p for p in _go_files(repo) if not p.name.endswith("_test.go")]
+
+
+def go_compiled_sources(repo: Repo) -> list[Path]:
+    """Production sources plus imported packages otherwise hidden by exclusions."""
+    return _reachable_go_files(repo, go_sources(repo))
 
 
 def go_test_sources(repo: Repo) -> list[Path]:

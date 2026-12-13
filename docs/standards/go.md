@@ -7,8 +7,11 @@ policy: skip dot-prefixed paths and directories named `vendor`, `third_party`,
 `testdata`, or `node_modules`, relative to the audited repository. Production
 checks exclude `*_test.go`; test checks inspect only those files. Owned nested
 modules remain in scope. GO-006 additionally excludes fuzz/property test files
-from its table-driven percentage. A dependency's tests or imports cannot satisfy
-the audited server's test or production-logging requirements.
+from its table-driven percentage. GO-010, GO-011, and GO-014 also follow repository
+module imports, local module/workspace `replace` directives, and vendored package
+imports from owned production source, so compiled code cannot hide behind an
+excluded directory name. A dependency's tests or imports cannot satisfy the
+audited server's test or production-logging requirements.
 
 ## Project layout
 
