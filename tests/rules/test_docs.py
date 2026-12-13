@@ -64,6 +64,7 @@ def test_mcp_027_scans_docs_markdown(tmp_path: Path) -> None:
 
 def test_mcp_027_skips_untracked_docs(tmp_path: Path) -> None:
     """An untracked draft's path must not reach evidence that gets filed publicly."""
+    git_init(tmp_path)
     docs = tmp_path / "docs"
     docs.mkdir()
     (docs / "private-draft.md").write_text("The client boasts a fast cache.\n", encoding="utf-8")
@@ -179,3 +180,51 @@ def test_mcp_027_formats_only_displayed_matches(
     assert evidence is not None
     assert evidence.endswith(" and 95 more")
     assert len(formatted) == docs._MAX_PROSE_HITS
+
+
+def test_mcp_027_rejects_excess_prose_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docs, "_MAX_PROSE_FILES", 1)
+    (tmp_path / "README.md").write_text("clean\n", encoding="utf-8")
+    (tmp_path / "SECURITY.md").write_text("clean\n", encoding="utf-8")
+    git_init(tmp_path)
+    assert "1-file limit" in (_check(tmp_path, "python", "MCP-027") or "")
+
+
+def test_mcp_027_rejects_excess_doc_depth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docs, "_MAX_PROSE_DEPTH", 0)
+    nested = tmp_path / "docs" / "nested"
+    nested.mkdir(parents=True)
+    (nested / "design.md").write_text("clean\n", encoding="utf-8")
+    git_init(tmp_path)
+    assert "0-directory depth limit" in (_check(tmp_path, "python", "MCP-027") or "")
+
+
+def test_mcp_027_rejects_excess_path_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docs, "_MAX_PROSE_PATH_BYTES", 1)
+    (tmp_path / "README.md").write_text("clean\n", encoding="utf-8")
+    git_init(tmp_path)
+    assert "1-byte discovery limit" in (_check(tmp_path, "python", "MCP-027") or "")
+
+
+def test_mcp_027_rejects_oversize_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docs, "_MAX_PROSE_FILE_BYTES", 8)
+    (tmp_path / "README.md").write_text("clean prose\n", encoding="utf-8")
+    assert "8-byte limit" in (_check(tmp_path, "python", "MCP-027") or "")
+
+
+def test_mcp_027_rejects_excess_aggregate_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(docs, "_MAX_PROSE_TOTAL_BYTES", 10)
+    (tmp_path / "README.md").write_text("clean\n", encoding="utf-8")
+    (tmp_path / "SECURITY.md").write_text("clean\n", encoding="utf-8")
+    git_init(tmp_path)
+    assert "10-byte aggregate limit" in (_check(tmp_path, "python", "MCP-027") or "")
