@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from consistency_check.rules.ci import RULES, _MakeIndex
+from consistency_check.rules import ci
+from consistency_check.rules.ci import (
+    RULES,
+    _MAX_FOLLOWED_FILES,
+    _MAX_MAKE_TARGETS,
+    _MakeIndex,
+    _expand_make_targets,
+    _indirect_refs,
+)
 from consistency_check.types import Repo, Tier
 
 from tests.rules.verdict import verdict
@@ -315,3 +323,46 @@ def test_make_index_stores_shared_prefixes_once() -> None:
     index = _MakeIndex(text)
     assert len(index.edges) <= len(text) + 1
     assert sum(len(entries) for entries in index.headers) == 2000
+
+
+def test_make_target_expansion_has_a_shared_work_budget() -> None:
+    count = _MAX_MAKE_TARGETS + 1
+    workflows = "\n".join(f"- run: make target-{i}" for i in range(count))
+    makefile = "".join(f"target-{i}:\n\techo recipe-{i}\n" for i in range(count))
+
+    recipes, _ = _indirect_refs(workflows, makefile)
+
+    assert len(recipes) == _MAX_MAKE_TARGETS
+    assert f"\techo recipe-{_MAX_MAKE_TARGETS - 1}" in recipes
+    assert f"\techo recipe-{_MAX_MAKE_TARGETS}" not in recipes
+
+
+def test_make_target_expansion_deduplicates_each_level() -> None:
+    index = _MakeIndex("cover:\n\techo coverage-check\n")
+
+    recipes, _ = _expand_make_targets(index, ["cover"] * (_MAX_MAKE_TARGETS + 1))
+
+    assert recipes == ["\techo coverage-check"]
+
+
+def test_coverage_corpus_caps_scripts_before_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    count = _MAX_FOLLOWED_FILES + 1
+    (workflows / "ci.yml").write_text(
+        "steps:\n  - run: " + " ".join(f"./script-{i}.sh" for i in range(count)),
+        encoding="utf-8",
+    )
+    read_paths: list[str] = []
+
+    def record_read(_repo_arg: Repo, rel: str) -> str:
+        read_paths.append(rel)
+        return rel
+
+    monkeypatch.setattr(ci, "_script_text", record_read)
+
+    ci._coverage_corpus(_repo(tmp_path))
+
+    assert read_paths == [f"./script-{i}.sh" for i in range(_MAX_FOLLOWED_FILES)]

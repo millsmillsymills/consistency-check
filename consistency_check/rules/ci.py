@@ -88,6 +88,7 @@ _SAFETY_CHECK = re.compile(r"(?i)\bsafety\s+check\b")
 _MAKE_CALL = re.compile(r"(?:^|[\s;&|])make\b([^\n;&|]*)")
 _SCRIPT_CALL = re.compile(r"(?:^|[\s;&|])(?:(?:ba)?sh\s+)?([\w./-]+\.(?:sh|bash))\b")
 _MAX_FOLLOWED_FILES = 20
+_MAX_MAKE_TARGETS = 20
 _MAX_MAKE_DEPTH = 2
 
 
@@ -189,16 +190,39 @@ def _read_makefile(repo: Repo) -> str:
     return ""
 
 
-def _expand_make_targets(makefile: _MakeIndex, targets: list[str]) -> tuple[list[str], list[str]]:
+class _MakeBudget:
+    """Share the recipe-lookup limit across one coverage-corpus scan."""
+
+    def __init__(self) -> None:
+        self.remaining = _MAX_MAKE_TARGETS
+
+
+def _expand_make_targets(
+    makefile: _MakeIndex, targets: list[str], budget: _MakeBudget | None = None
+) -> tuple[list[str], list[str]]:
     """Recipes for ``targets`` and their prerequisites, following one extra level."""
     recipes: list[str] = []
     scripts: list[str] = []
     seen: set[str] = set()
     pending = list(targets)
+    if budget is None:
+        budget = _MakeBudget()
     for _ in range(_MAX_MAKE_DEPTH):
-        following, pending = [t for t in pending if t not in seen], []
-        seen.update(following)
+        if budget.remaining == 0:
+            break
+        following: list[str] = []
+        queued: set[str] = set()
+        for target in pending:
+            if target in seen or target in queued:
+                continue
+            following.append(target)
+            queued.add(target)
+            if len(following) == budget.remaining:
+                break
+        pending = []
         for target in following:
+            seen.add(target)
+            budget.remaining -= 1
             recipe, prereqs = makefile.recipe(target)
             pending.extend(prereqs)
             if recipe.strip():
@@ -212,9 +236,12 @@ def _indirect_refs(workflows: str, makefile: str) -> tuple[list[str], list[str]]
     recipes: list[str] = []
     scripts: list[str] = []
     index = _MakeIndex(makefile)
+    budget = _MakeBudget()
     for body in _run_command_bodies(workflows):
         scripts.extend(_SCRIPT_CALL.findall(body))
-        target_recipes, target_scripts = _expand_make_targets(index, _make_targets(body))
+        target_recipes, target_scripts = _expand_make_targets(
+            index, _make_targets(body), budget
+        )
         recipes.extend(target_recipes)
         scripts.extend(target_scripts)
     return recipes, scripts
@@ -250,8 +277,16 @@ def _coverage_corpus(repo: Repo) -> str:
         wf.read_text(encoding="utf-8", errors="replace") for wf in _read_workflows(repo)
     )
     recipes, scripts = _indirect_refs(workflows, _read_makefile(repo))
-    followed = [*recipes, *(_script_text(repo, rel) for rel in dict.fromkeys(scripts))]
-    return "\n".join([_ci_corpus(repo), *followed[:_MAX_FOLLOWED_FILES]])
+    followed = recipes[:_MAX_FOLLOWED_FILES]
+    seen_scripts: set[str] = set()
+    for rel in scripts:
+        if len(followed) == _MAX_FOLLOWED_FILES:
+            break
+        if rel in seen_scripts:
+            continue
+        seen_scripts.add(rel)
+        followed.append(_script_text(repo, rel))
+    return "\n".join([_ci_corpus(repo), *followed])
 
 
 def _check_coverage_threshold(repo: Repo) -> str | None:
