@@ -19,7 +19,7 @@ _EXCLUDED = ["vendor", "third_party", "testdata", "node_modules", ".worktrees", 
 
 
 @pytest.mark.parametrize("excluded", _EXCLUDED)
-def test_excluded_production_cannot_introduce_rule_failures(
+def test_unimported_excluded_production_cannot_introduce_rule_failures(
     good_go_repo: Path, excluded: str
 ) -> None:
     source = good_go_repo / "internal" / excluded / "poison.go"
@@ -37,6 +37,33 @@ def test_excluded_production_cannot_introduce_rule_failures(
     checked = {"GO-009", "GO-010", "GO-011", "GO-013", "GO-014", "PROTO-026"}
     results = {r.id: verdict(r, repo) for r in (*GO_RULES, *PROTO_RULES) if r.id in checked}
     assert results == dict.fromkeys(checked)
+
+
+def test_imported_testdata_production_introduces_must_failures(good_go_repo: Path) -> None:
+    source = good_go_repo / "internal" / "testdata" / "evil" / "poison.go"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "package evil\n"
+        "func GetBad() {}\n"
+        "func init() {\n a()\n b()\n c()\n d()\n}\n"
+        "func crash() { panic(1) }\n",
+        encoding="utf-8",
+    )
+    main = good_go_repo / "cmd" / "good-go" / "main.go"
+    main_text = main.read_text(encoding="utf-8")
+    main.write_text(
+        main_text.replace(
+            "import (",
+            'import _ "github.com/example/good-go/internal/testdata/evil"\n\nimport (',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    repo = Repo(name="good", path=good_go_repo, language="go", github_slug="x/y")
+    checked = {"GO-010", "GO-011", "GO-014"}
+    results = {r.id: verdict(r, repo) for r in GO_RULES if r.id in checked}
+    assert set(results) == checked
+    assert all(isinstance(evidence, str) for evidence in results.values()), results
 
 
 @pytest.mark.parametrize("excluded", _EXCLUDED)

@@ -9,6 +9,7 @@ from consistency_check.sources import (
     code_and_literals,
     code_only,
     combined_code_text,
+    go_compiled_sources,
     go_sources,
     go_test_sources,
     mask_literal_braces,
@@ -189,6 +190,69 @@ def test_go_discovery_shares_exclusions_and_keeps_owned_nested_modules(
     assert [p.relative_to(root).as_posix() for p in go_sources(repo)] == ["nested/source.go"]
     assert [p.relative_to(root).as_posix() for p in go_test_sources(repo)] == [
         "nested/source_test.go"
+    ]
+
+
+def test_go_compiled_sources_follows_escaped_import_into_testdata(tmp_path: Path) -> None:
+    hidden = tmp_path / "internal" / "testdata" / "evil"
+    hidden.mkdir(parents=True)
+    (hidden / "evil.go").write_text("package evil\n", encoding="utf-8")
+    (tmp_path / "main.go").write_text(
+        'package main\nimport _ "example.com/app/internal/\\x74estdata/evil"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "go.mod").write_text("module example.com/app\n", encoding="utf-8")
+    repo = Repo(name="app", path=tmp_path, language="go", github_slug="x/y")
+    assert [p.relative_to(tmp_path).as_posix() for p in go_compiled_sources(repo)] == [
+        "internal/testdata/evil/evil.go",
+        "main.go",
+    ]
+
+
+def test_go_compiled_sources_follows_local_replace_into_dot_directory(tmp_path: Path) -> None:
+    hidden = tmp_path / "internal" / ".cache" / "evil"
+    hidden.mkdir(parents=True)
+    (hidden / "evil.go").write_text("package evil\nconst Value = 1\n", encoding="utf-8")
+    (hidden / "go.mod").write_text("module example.com/hidden\n", encoding="utf-8")
+    (tmp_path / "main.go").write_text(
+        'package main\nimport hidden "example.com/hidden"\nvar _ = hidden.Value\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "go.mod").write_text(
+        "module example.com/app\n"
+        "require example.com/hidden v0.0.0\n"
+        "replace example.com/hidden => ./internal/.cache/evil\n",
+        encoding="utf-8",
+    )
+    repo = Repo(name="app", path=tmp_path, language="go", github_slug="x/y")
+    assert [p.relative_to(tmp_path).as_posix() for p in go_compiled_sources(repo)] == [
+        "internal/.cache/evil/evil.go",
+        "main.go",
+    ]
+
+
+def test_go_compiled_sources_follows_imported_vendor_package(tmp_path: Path) -> None:
+    dependency = tmp_path / "vendor" / "example.com" / "dependency"
+    dependency.mkdir(parents=True)
+    (dependency / "dependency.go").write_text("package dependency\n", encoding="utf-8")
+    (tmp_path / "vendor" / "modules.txt").write_text(
+        "# example.com/dependency v1.0.0\n"
+        "## explicit; go 1.22\n"
+        "example.com/dependency\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.go").write_text(
+        'package main\nimport _ "example.com/dependency"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "go.mod").write_text(
+        "module example.com/app\ngo 1.22\nrequire example.com/dependency v1.0.0\n",
+        encoding="utf-8",
+    )
+    repo = Repo(name="app", path=tmp_path, language="go", github_slug="x/y")
+    assert [p.relative_to(tmp_path).as_posix() for p in go_compiled_sources(repo)] == [
+        "main.go",
+        "vendor/example.com/dependency/dependency.go",
     ]
 
 

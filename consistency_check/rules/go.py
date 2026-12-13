@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from consistency_check.sources import code_only, go_sources, go_test_sources
+from consistency_check.sources import code_only, go_compiled_sources, go_sources, go_test_sources
 from consistency_check.types import Rule, Tier
 
 if TYPE_CHECKING:
@@ -200,7 +200,7 @@ def _check_context_first(repo: Repo) -> str | None:
     internal = repo.path / "internal"
     if not internal.is_dir():
         return None
-    for p in go_sources(repo):
+    for p in go_compiled_sources(repo):
         if not p.is_relative_to(internal):
             continue
         text = code_only(_read(p), "//")
@@ -216,7 +216,7 @@ def _check_context_first(repo: Repo) -> str | None:
 
 def _check_init_simple(repo: Repo) -> str | None:
     bad: list[str] = []
-    for p in go_sources(repo):
+    for p in go_compiled_sources(repo):
         text = _read(p)
         for m in re.finditer(r"func\s+init\s*\(\)\s*\{([^}]*)\}", text, re.DOTALL):
             body = m.group(1).strip()
@@ -256,7 +256,7 @@ def _check_no_panic(repo: Repo) -> str | None:
     internal = repo.path / "internal"
     if not internal.is_dir():
         return None
-    for p in go_sources(repo):
+    for p in go_compiled_sources(repo):
         if not p.is_relative_to(internal):
             continue
         text = _read(p)
