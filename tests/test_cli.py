@@ -10,6 +10,10 @@ from consistency_check import repos as repos_mod
 from consistency_check.__main__ import main
 from consistency_check.types import Repo, Rule, Tier
 
+_DEPLOYMENT_MUST_IDS = frozenset(
+    {"MCP-DEPLOY-ARTIFACT", "MCP-DEPLOY-DOCS", "MCP-DEPLOY-TRANSPORT"}
+)
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -75,6 +79,23 @@ def test_rule_crash_exits_two(
     monkeypatch.setattr(repos_mod, "REGISTRY", (repo,))
 
     assert main(["audit", "--out", str(tmp_path / "reports")]) == 2
+
+
+def test_undeclared_archetype_must_failures_exit_one(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = tmp_path / "undeclared"
+    repo_root.mkdir()
+    (repo_root / "README.md").write_text(
+        "# x\n\n## Status\nStage: S4\n", encoding="utf-8"
+    )
+    rules = tuple(rule for rule in audit_mod.all_rules() if rule.id in _DEPLOYMENT_MUST_IDS)
+    monkeypatch.setattr(audit_mod, "all_rules", lambda: rules)
+    repo = Repo(name="undeclared", path=repo_root, language="python", github_slug="o/x")
+    monkeypatch.setattr(repos_mod, "REGISTRY", (repo,))
+
+    assert main(["audit", "--repo", "undeclared", "--out", str(tmp_path / "reports")]) == 1
 
 
 def test_filer_error_exits_three(

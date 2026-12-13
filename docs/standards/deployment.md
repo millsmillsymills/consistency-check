@@ -34,10 +34,12 @@ Deployment: site-local
 ```
 
 Accepted tokens: `remote-hostable | site-local | host-local`. The auditor
-grades against the declared token; an undeclared repo gets all
-archetype-conditional rules as `n/a` plus the MCP-DEPLOY-DECL warning. A repo
-may deliberately under-declare (ship a remote-capable server as a local tool);
-MCP-DEPLOY-DRIFT surfaces the mismatch without blocking.
+grades against the declared token. An undeclared or invalid token is not an
+applicability decision: archetype-conditional checks run and report the missing
+declaration, so their MUST requirements remain blocking. MCP-DEPLOY-DECL also
+reports the missing token. A repo may deliberately under-declare (ship a
+remote-capable server as a local tool); MCP-DEPLOY-DRIFT surfaces the mismatch
+without blocking.
 
 ## Current assignments
 
