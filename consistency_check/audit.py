@@ -63,7 +63,10 @@ def _skip_finding(
     if rule.applies_to_archetype is None:
         return None
     if declared_arch is None:
-        return na(evidence="no Deployment archetype declared", min_stage=rule.min_stage)
+        # An absent or invalid declaration is not an applicability decision.
+        # Let the rule grade that state so omitting the token cannot suppress
+        # archetype-conditional MUST requirements.
+        return None
     if declared_arch not in rule.applies_to_archetype:
         return na(evidence=f"not applicable to {declared_arch.value}", min_stage=rule.min_stage)
     return None

@@ -73,13 +73,29 @@ def test_unstaged_repo_runs_all_rules(
     assert not above
 
 
-def test_archetype_rule_na_when_undeclared(tmp_path: Path) -> None:
+def test_archetype_must_rules_fail_when_undeclared(tmp_path: Path) -> None:
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "README.md").write_text("# x\n\n## Status\nStage: S4\n", encoding="utf-8")
     repo = Repo(name="x", path=tmp_path, language="python", github_slug="x/y")
     findings = {f.rule_id: f for f in audit_repo(repo)}
-    assert findings["MCP-DEPLOY-ARTIFACT"].status is FindingStatus.NA
-    assert "no Deployment archetype declared" in findings["MCP-DEPLOY-ARTIFACT"].evidence
+    for rule_id in (
+        "MCP-DEPLOY-ARTIFACT",
+        "MCP-DEPLOY-DOCS",
+        "MCP-DEPLOY-TRANSPORT",
+    ):
+        assert findings[rule_id].status is FindingStatus.FAIL
+        assert findings[rule_id].evidence == "no Deployment archetype declared"
+
+
+def test_archetype_must_rules_fail_when_declaration_invalid(tmp_path: Path) -> None:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "README.md").write_text(
+        "# x\n\n## Status\nStage: S4\nDeployment: site_locl\n", encoding="utf-8"
+    )
+    repo = Repo(name="x", path=tmp_path, language="python", github_slug="x/y")
+    findings = {f.rule_id: f for f in audit_repo(repo)}
+    assert findings["MCP-DEPLOY-ARTIFACT"].status is FindingStatus.FAIL
+    assert findings["MCP-DEPLOY-ARTIFACT"].evidence == "no Deployment archetype declared"
 
 
 def test_archetype_rule_runs_when_archetype_matches(tmp_path: Path) -> None:
